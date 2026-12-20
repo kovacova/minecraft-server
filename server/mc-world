@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Keep several servers and worlds on one machine, and pick which one is live.
+
+A *server* is a folder with its own Minecraft version, mod loader, mods and worlds.
+`main` is /srv/minecraft itself (the vanilla server Terraform sets up); any other
+server lives in /srv/minecraft/servers/<name>. Only one runs at a time, because
+there's one machine and one port. The live one's name is kept in
+/srv/minecraft/.live-server, on the world disk, so it survives a rebuild.
+
+  sudo mc-world list                          every server and its worlds
+  sudo mc-world use <server> [world]          switch (players get kicked ~30 s)
+  sudo mc-world add-modpack <name> <source>   build a modded server from a modpack
+        <source> is a .mrpack you uploaded to s3://<bucket>/import/,
+        or a Modrinth project, e.g. some-pack or some-pack@1.2.0
+  mc-world dir [server]                       print a server's folder (for scripts)
+"""
+import hashlib
+import inspect
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import zipfile
+
+ROOT = "/srv/minecraft"
+LIVE_FILE = os.path.join(ROOT, ".live-server")
+SERVERS = os.path.join(ROOT, "servers")
+# Shared by every server, so a friend whitelisted once can join them all.
+SHARED_LISTS = ["whitelist.json", "ops.json", "banned-players.json", "banned-ips.json"]
+UA = {"User-Agent": "minecraft-server-cloud-init/1.0"}  # Modrinth asks every client for one
+
+
+# ---- where things are
+
+def live() -> str:
+    try:
+        return open(LIVE_FILE).read().strip() or "main"
+    except FileNotFoundError:
+        return "main"
+
+
+def server_dir(name: str) -> str:
+    if name == "main":
+        return ROOT
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name):
+        sys.exit(f"'{name}': use lowercase letters, digits and dashes, like oneblock")
+    return os.path.join(SERVERS, name)
+
+
+def servers() -> list:
+    names = ["main"]
+    if os.path.isdir(SERVERS):
+        names += sorted(n for n in os.listdir(SERVERS) if os.path.isdir(os.path.join(SERVERS, n)))
+    return names
+
+
+def read_props(path: str) -> dict:
+    if not os.path.exists(path):
+        return {}
+    return dict(
+        line.rstrip("\n").split("=", 1)
+        for line in open(path)
+        if "=" in line and not line.startswith("#")
+    )
+
+
+def set_props(path: str, values: dict) -> None:
+    """Change or add lines in server.properties, keeping everything else as it is."""
+    lines = open(path).read().splitlines() if os.path.exists(path) else []
+    todo = dict(values)
+    for i, line in enumerate(lines):
+        key = line.split("=", 1)[0]
+        if key in todo and not line.startswith("#"):
+            lines[i] = f"{key}={todo.pop(key)}"
+    lines += [f"{k}={v}" for k, v in todo.items()]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def worlds(folder: str) -> list:
+    return sorted(
+        n for n in os.listdir(folder)
+        if os.path.isfile(os.path.join(folder, n, "level.dat")) and ".before-import." not in n
+    )
+
+
+# ---- commands
+
+def cmd_list() -> None:
+    current = live()
+    for name in servers():
+        folder = server_dir(name)
+        level = read_props(os.path.join(folder, "server.properties")).get("level-name", "world")
+        version = open(os.path.join(folder, ".mc-version")).read().strip() if os.path.exists(
+            os.path.join(folder, ".mc-version")) else "?"
+        print(f"{'*' if name == current else ' '} {name}  (Minecraft {version})")
+        for w in worlds(folder) or [level]:
+            print(f"      {'> ' if w == level else '  '}{w}")
+    print("\n* = live server, > = the world it opens")
+
+
+def cmd_use(name: str, world: str = "") -> None:
+    folder = server_dir(name)
+    if not os.path.exists(os.path.join(folder, ".mc-launch")):
+        sys.exit(f"no server called '{name}'. See: sudo mc-world list")
+    if world and not os.path.isfile(os.path.join(folder, world, "level.dat")):
+        sys.exit(f"'{name}' has no world '{world}'. See: sudo mc-world list")
+    # Stopping saves the world and backs it up (ExecStopPost), before anything changes.
+    subprocess.run(["systemctl", "stop", "minecraft.service"], check=True)
+    if world:
+        set_props(os.path.join(folder, "server.properties"), {"level-name": world})
+    with open(LIVE_FILE, "w") as f:
+        f.write(name + "\n")
+    subprocess.run(["systemctl", "start", "minecraft.service"], check=True)
+    print(f"now serving '{name}'" + (f", world '{world}'" if world else ""))
+
+
+def cmd_dir(name: str = "") -> None:
+    print(server_dir(name or live()))
+
+
+# ---- building a modded server from a Modrinth modpack (.mrpack)
+
+def get_json(url: str, data: bytes = None):
+    req = urllib.request.Request(url, data=data, headers={**UA, "Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=60))
+
+
+def download(url: str, dest: str, sha512: str = "") -> None:
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=300) as r, \
+            open(dest, "wb") as f:
+        shutil.copyfileobj(r, f)
+    if sha512 and hashlib.sha512(open(dest, "rb").read()).hexdigest() != sha512:
+        os.remove(dest)
+        sys.exit(f"{os.path.basename(dest)} didn't match its checksum, so it was thrown away")
+
+
+def fetch_pack(source: str, tmp: str) -> str:
+    dest = os.path.join(tmp, "pack.mrpack")
+    if source.endswith(".mrpack"):
+        bucket = os.environ["BACKUP_BUCKET"]
+        subprocess.run(["aws", "s3", "cp", "--only-show-errors",
+                        f"s3://{bucket}/import/{source}", dest], check=True)
+        return dest
+    slug, _, want = source.partition("@")
+    q = urllib.parse.quote
+    versions = get_json(f"https://api.modrinth.com/v2/project/{q(slug)}/version")
+    if want:
+        versions = [v for v in versions if want in (v["version_number"], v["id"])]
+    if not versions:
+        sys.exit(f"Modrinth has no version '{want or 'any'}' of '{slug}'")
+    files = versions[0]["files"]
+    pack = next((f for f in files if f["filename"].endswith(".mrpack")), None)
+    if not pack:
+        sys.exit(f"'{slug}' doesn't look like a modpack (no .mrpack file)")
+    print(f"downloading {slug} {versions[0]['version_number']}")
+    download(pack["url"], dest, pack["hashes"]["sha512"])
+    return dest
+
+
+def client_only(files: list) -> set:
+    """Ask Modrinth which of the pack's mods say they don't run on a server
+    (Flashback, shaders, minimaps...). Best effort: if Modrinth can't answer,
+    the pack's own env tags still decide."""
+    try:
+        hashes = [f["hashes"]["sha512"] for f in files]
+        found = get_json("https://api.modrinth.com/v2/version_files",
+                         json.dumps({"hashes": hashes, "algorithm": "sha512"}).encode())
+        ids = sorted({v["project_id"] for v in found.values()})
+        projects = get_json("https://api.modrinth.com/v2/projects?ids=" +
+                            urllib.parse.quote(json.dumps(ids)))
+        nope = {p["id"] for p in projects if p.get("server_side") == "unsupported"}
+        return {h for h, v in found.items() if v["project_id"] in nope}
+    except Exception as e:  # noqa: BLE001 - this check is only an extra
+        print(f"(couldn't ask Modrinth which mods are client-only: {e})")
+        return set()
+
+
+def safe_path(base: str, rel: str) -> str:
+    path = os.path.normpath(os.path.join(base, rel))
+    if not path.startswith(base + os.sep):
+        sys.exit(f"the pack tries to write outside its folder ({rel}), refusing")
+    return path
+
+
+def java_for(mc_version: str) -> str:
+    """Install the Java this Minecraft version asks for (from Mojang's metadata)."""
+    manifest = get_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
+    entry = next((v for v in manifest["versions"] if v["id"] == mc_version), None)
+    if not entry:
+        sys.exit(f"Mojang doesn't know Minecraft '{mc_version}'")
+    major = get_json(entry["url"])["javaVersion"]["majorVersion"]
+    subprocess.run(["dnf", "install", "-y", "-q", f"java-{major}-amazon-corretto-headless"], check=True)
+    return f"/usr/lib/jvm/java-{major}-amazon-corretto/bin/java"
+
+
+def install_loader(deps: dict, folder: str, java: str) -> str:
+    """Install the pack's mod loader; return what goes after `java -Xmx..` to start it."""
+    mc = deps["minecraft"]
+    if "fabric-loader" in deps:
+        installer = get_json("https://meta.fabricmc.net/v2/versions/installer")[0]["version"]
+        download(f"https://meta.fabricmc.net/v2/versions/loader/{mc}/{deps['fabric-loader']}"
+                 f"/{installer}/server/jar", os.path.join(folder, "fabric-server.jar"))
+        return "-jar fabric-server.jar nogui"
+    if "neoforge" in deps:
+        v = deps["neoforge"]
+        url = f"https://maven.neoforged.net/releases/net/neoforged/neoforge/{v}/neoforge-{v}-installer.jar"
+        args = f"libraries/net/neoforged/neoforge/{v}/unix_args.txt"
+    elif "forge" in deps:
+        v = f"{mc}-{deps['forge']}"
+        url = f"https://maven.minecraftforge.net/net/minecraftforge/forge/{v}/forge-{v}-installer.jar"
+        args = f"libraries/net/minecraftforge/forge/{v}/unix_args.txt"
+    else:
+        sys.exit(f"this pack's loader isn't supported yet: {', '.join(deps)}")
+    jar = os.path.join(folder, "installer.jar")
+    download(url, jar)
+    subprocess.run([java, "-jar", jar, "--installServer"], cwd=folder, check=True)
+    os.remove(jar)
+    if not os.path.exists(os.path.join(folder, args)):
+        sys.exit("the loader installed, but not in the layout this script knows (Minecraft older than 1.17?)")
+    return f"@{args} nogui"
+
+
+def cmd_add_modpack(name: str, source: str) -> None:
+    folder = server_dir(name)
+    if name == "main" or os.path.exists(folder):
+        sys.exit(f"'{name}' already exists. Pick another name, or remove it first")
+    os.makedirs(SERVERS, exist_ok=True)
+    tmp = tempfile.mkdtemp()
+    build = os.path.join(SERVERS, f".{name}.building")
+    shutil.rmtree(build, ignore_errors=True)
+    os.makedirs(build)
+    try:
+        pack = zipfile.ZipFile(fetch_pack(source, tmp))
+        index = json.loads(pack.read("modrinth.index.json"))
+        deps = index["dependencies"]
+        print(f"{index['name']} {index.get('versionId', '')}: Minecraft {deps['minecraft']}, "
+              + ", ".join(f"{k} {v}" for k, v in deps.items() if k != "minecraft"))
+
+        skip = client_only(index["files"])
+        for f in index["files"]:
+            if f.get("env", {}).get("server") == "unsupported" or f["hashes"]["sha512"] in skip:
+                print(f"  skip (client only) {f['path']}")
+                continue
+            download(f["downloads"][0], safe_path(build, f["path"]), f["hashes"]["sha512"])
+            print(f"  got {f['path']}")
+
+        # overrides/ is for everyone, server-overrides/ wins on a server
+        for prefix in ("overrides/", "server-overrides/"):
+            for member in pack.namelist():
+                if member.startswith(prefix) and not member.endswith("/"):
+                    dest = safe_path(build, member[len(prefix):])
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    with pack.open(member) as src, open(dest, "wb") as out:
+                        shutil.copyfileobj(src, out)
+
+        java = java_for(deps["minecraft"])
+        launch = install_loader(deps, build, java)
+        with open(os.path.join(build, ".mc-java"), "w") as f:
+            f.write(java + "\n")
+        with open(os.path.join(build, ".mc-launch"), "w") as f:
+            f.write(launch + "\n")
+        with open(os.path.join(build, ".mc-version"), "w") as f:
+            f.write(deps["minecraft"] + "\n")
+
+        # Same EULA answer, whitelist, ops and RCON as main. The pack's own
+        # server.properties (void world, spawn settings...) is kept otherwise.
+        shutil.copy(os.path.join(ROOT, "eula.txt"), os.path.join(build, "eula.txt"))
+        main_props = read_props(os.path.join(ROOT, "server.properties"))
+        keep = ["enable-rcon", "rcon.port", "rcon.password", "white-list", "enforce-whitelist", "motd"]
+        props = os.path.join(build, "server.properties")
+        set_props(props, {k: main_props[k] for k in keep if k in main_props})
+        os.chmod(props, 0o600)
+        for lst in SHARED_LISTS:
+            shared = os.path.join(ROOT, lst)
+            if not os.path.exists(shared):
+                with open(shared, "w") as f:
+                    f.write("[]\n")
+            target = os.path.join(build, lst)
+            if os.path.lexists(target):
+                os.remove(target)
+            os.symlink(os.path.join("..", "..", lst), target)
+
+        subprocess.run(["chown", "-R", "minecraft:minecraft", build, *[os.path.join(ROOT, l) for l in SHARED_LISTS]], check=True)
+        os.rename(build, folder)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(build, ignore_errors=True)
+    print(f"\nserver '{name}' is ready. Bring its world over with:  sudo import-world.sh <file>.zip {name}")
+    print(f"or start it with a fresh world:                        sudo mc-world use {name}")
+
+
+def main() -> None:
+    args = sys.argv[1:] or ["list"]
+    commands = {"list": cmd_list, "use": cmd_use, "dir": cmd_dir, "add-modpack": cmd_add_modpack}
+    if args[0] not in commands:
+        sys.exit(__doc__)
+    try:
+        inspect.signature(commands[args[0]]).bind(*args[1:])
+    except TypeError:
+        sys.exit(__doc__)
+    commands[args[0]](*args[1:])
+
+
+if __name__ == "__main__":
+    main()

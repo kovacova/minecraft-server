@@ -61,7 +61,7 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
 
 - **`server/cloud-init.sh.tftpl`** runs once, on first boot. It's a Terraform template: shell
   variables are written `$${like_this}`. Files embedded with `file()` (`mc-watch.py`,
-  `mc-backup.sh`, `mc`, `import-world.sh`) are **not** templated, so they use plain `${...}`.
+  `mc-backup.sh`, `mc`, `mc-world`, `mc-launch`, `import-world.sh`) are **not** templated, so they use plain `${...}`.
 - **Changing that template, or anything it embeds, replaces the server** on the next
   `tofu apply` (`user_data_replace_on_change`). That's safe thanks to the rules above, but
   it gives a new instance, and players get kicked. Say so in guides.
@@ -70,6 +70,12 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
 - **Idle shutdown:** `mc-watch.timer` asks over RCON how many players are online. After 15
   empty minutes it stops Minecraft (which saves and backs up), then powers off. RCON (port 25575) is
   reachable only from the server itself, because the security group opens only 25565.
+- **Several servers, one live:** `/srv/minecraft` is the vanilla server `main`; modded ones
+  live in `/srv/minecraft/servers/<name>` (built from a `.mrpack` by `mc-world add-modpack`).
+  The live one's name is in `/srv/minecraft/.live-server`. Each server folder holds `.mc-java`
+  and `.mc-launch`, which `mc-launch` (systemd's `ExecStart`) reads. Backups, RCON and imports
+  all follow the live server. Whitelist and ops in other servers are symlinks to main's.
+  Server scripts run on Amazon Linux 2023's Python 3.9: no `match`, no `X | Y` types.
 - **No SSH.** A shell is SSM Session Manager (`tofu output shell`). Don't open port 22.
 - **The Discord bot** (`bot/index.mjs`): no dependencies, and it verifies Discord's Ed25519
   signature with Node's crypto. Its IAM role may describe instances and **start only this

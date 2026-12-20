@@ -1,0 +1,9 @@
+#!/bin/bash
+# Start whichever server is live (see mc-world). systemd runs this as the minecraft user.
+# Each server folder says which Java it needs (.mc-java) and how to start it (.mc-launch).
+set -euo pipefail
+source /etc/minecraft.env
+cd "$(/usr/local/bin/mc-world dir)"
+java="$(cat .mc-java)"
+# shellcheck disable=SC2046 # .mc-launch holds several arguments on purpose
+exec "$java" "-Xms${MEMORY_GB}G" "-Xmx${MEMORY_GB}G" -XX:+UseG1GC $(cat .mc-launch)

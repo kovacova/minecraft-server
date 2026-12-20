@@ -4,7 +4,7 @@ A Java Minecraft server on AWS that costs almost nothing when nobody is playing.
 It lives in its own AWS account, in Montreal (`ca-central-1`), and turns itself off
 after 15 minutes with no players online.
 
-> **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md)
+> **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md) · [4. A modded server](docs/4-modded-oneblock.md)
 
 This README explains *why* as well as *how*. Read the why, because it's the part that
 transfers to every other cloud project.
@@ -39,7 +39,7 @@ Budget alerts email the owner at $10 and $25 a month. Break whatever you like. T
 ┌─── VPC 10.42.0.0/16 ──────────────────────────────────┐
 │  public subnet (ca-central-1a)                         │
 │  ┌─ EC2 m7g.xlarge, Amazon Linux 2023 ─────────────┐   │
-│  │ minecraft.service   java -jar server.jar        │   │
+│  │ minecraft.service   mc-launch → the live server │   │
 │  │ mc-watch.timer      empty 15 min → shutdown     │   │
 │  │ /srv/minecraft  ◄── separate EBS disk (world)   │   │
 │  └───────────┬─────────────────────────────────────┘   │
@@ -153,6 +153,7 @@ The old world is backed up by the stop, then kept beside the new one as `*.befor
 | Make yourself op | Server shell: `sudo mc op YourName` |
 | Who's online? | Server shell: `sudo mc list` |
 | Stop it now | Just leave. It stops itself 15 min after the last player does. |
+| Switch world or server | Server shell: `sudo mc-world list`, then `sudo mc-world use oneblock` ([Part 3](docs/3-multiple-worlds.md), [Part 4](docs/4-modded-oneblock.md)) |
 | Back up now | Server shell: `sudo mc-backup.sh` |
 | Restore | Download a `backups/*.tar.gz` from S3, stop the service, untar into `/srv/minecraft`, start. **Test this once before you need it.** |
 

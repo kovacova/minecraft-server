@@ -204,6 +204,8 @@ resource "aws_instance" "server" {
     backup_sh         = file("${path.module}/../server/mc-backup.sh")
     import_sh         = file("${path.module}/../server/import-world.sh")
     mc_py             = file("${path.module}/../server/mc")
+    world_py          = file("${path.module}/../server/mc-world")
+    launch_sh         = file("${path.module}/../server/mc-launch")
   })
   user_data_replace_on_change = true
 

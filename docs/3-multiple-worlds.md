@@ -105,15 +105,15 @@ The first shows every folder. The worlds are the ones you recognise (`world`,
 
 ## Step 5: Switch worlds
 
-Three commands: stop, change the line, start. Swap `world` for the folder name you want:
+One command. It stops the server (which saves and backs up), changes the
+`level-name` line for you, and starts again. Swap `world` for the folder name you want:
 
 ```bash
-sudo systemctl stop minecraft
-sudo sed -i 's/^level-name=.*/level-name=world/' /srv/minecraft/server.properties
-sudo systemctl start minecraft
+sudo mc-world use main world
+sudo mc-world use main "Hidden Layers"     # names with spaces go in quotes
 ```
 
-For a name with spaces, it's the same: `level-name=Hidden Layers`.
+`main` is the name of this (vanilla) server. `sudo mc-world list` shows every world.
 
 ✅ **Check:** `sudo mc list` answers after ~30 seconds. Rejoin, and you're in the other world.
 
@@ -129,10 +129,11 @@ For a name with spaces, it's the same: `level-name=Hidden Layers`.
 
 ## Ideas for later
 
-- **Write your own `mc-world` command** that does Step 5 in one go: `sudo mc-world use world`.
-  Look at `server/mc-backup.sh` for how the scripts find the live world. Then
-  add it to `server/cloud-init.sh.tftpl` so every new server has it.
+- **Read `server/mc-world`** to see how Step 5 works. It's the three steps you'd type
+  by hand: `systemctl stop`, edit `server.properties`, `systemctl start`.
 - **A `/world` command in the Discord bot.** The bot would need permission to run
   commands on the server. Look up `ssm:SendCommand`.
 - **Both worlds live at once:** the Multiverse plugin on a Paper server lets players
   hop between worlds with `/mv tp`. Paper plugins are written in Java. 😉
+
+**Next:** [Part 4: A modded server (your OneBlock world)](4-modded-oneblock.md)

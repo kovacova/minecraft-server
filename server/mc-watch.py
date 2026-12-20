@@ -15,10 +15,19 @@ STATE = "/run/mc-watch-empty-since"
 IDLE = int(os.environ.get("IDLE_MINUTES", "15")) * 60
 
 
+def live_dir() -> str:
+    """The live server's folder: /srv/minecraft, or servers/<name> (see mc-world)."""
+    try:
+        name = open("/srv/minecraft/.live-server").read().strip() or "main"
+    except FileNotFoundError:
+        name = "main"
+    return "/srv/minecraft" if name == "main" else f"/srv/minecraft/servers/{name}"
+
+
 def rcon(command: str) -> str:
     props = dict(
         line.strip().split("=", 1)
-        for line in open("/srv/minecraft/server.properties")
+        for line in open(f"{live_dir()}/server.properties")
         if "=" in line and not line.startswith("#")
     )
     with socket.create_connection(("127.0.0.1", int(props["rcon.port"])), timeout=5) as s:
