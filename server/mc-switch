@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""The part of the in-game world menu that runs outside the game.
+
+The menu itself is a small server-side mod (WorldSwitcher.java). When someone picks a
+world, the mod only writes that world's id into /run/mc-switch/request/world. systemd
+sees the file and runs `mc-switch request` as root. The id must be in the fixed list
+below; nothing else from the game is used.
+
+  sudo mc-switch add "<name>" <server> <world>   put a world in the menu
+  sudo mc-switch remove "<name>"                 take it out (the world itself stays)
+  sudo mc-switch allow <player>                  let a whitelisted player switch
+  sudo mc-switch deny <player>                   stop letting them
+  sudo mc-switch list                            what's in the menu, and who may switch
+  sudo mc-switch to "<name>"                     switch from the server shell
+  sudo mc-switch setup                           install the systemd units (once per machine)
+"""
+import glob
+import importlib.machinery
+import importlib.util
+import inspect
+import io
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+LIST = "/srv/minecraft/.world-menu.json"  # on the world disk, so it survives a rebuild
+RUN = "/run/mc-switch"
+REQUEST = f"{RUN}/request/world"  # the only thing the game can write
+BUSY = f"{RUN}/busy"              # exists during a switch: the menu and mc-watch look at it
+RESULT = f"{RUN}/result"          # why the last switch failed, shown to players who join
+SOURCE = "/usr/local/share/minecraft/WorldSwitcher.java"
+START_SECONDS = 300               # how long a world gets to start before we go back
+
+
+def load(name: str, path: str):
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+sys.dont_write_bytecode = True
+mc = load("mc_world", "/usr/local/bin/mc-world")
+watch = load("mc_watch", "/usr/local/bin/mc-watch.py")
+
+
+# ---- the fixed list
+
+def read_list() -> dict:
+    if not os.path.exists(LIST):
+        return {"worlds": [], "allowed": {}}
+    return json.load(open(LIST))
+
+
+def save_list(menu: dict) -> None:
+    mc.replace_file(LIST, json.dumps(menu, indent=2, ensure_ascii=False) + "\n", 0o644)
+
+
+def slug(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:40]
+
+
+def find(world_id: str) -> dict:
+    return next((w for w in read_list()["worlds"] if w["id"] == world_id), None)
+
+
+def cmd_list() -> None:
+    menu = read_list()
+    print("Worlds in the menu:")
+    for w in menu["worlds"]:
+        print(f"  {w['label']}  ({w['server']}: {w['world']})")
+    print("Who may switch: " + (", ".join(menu["allowed"].values()) or "nobody yet"))
+
+
+def cmd_add(label: str, server: str, world: str) -> None:
+    folder = mc.server_dir(server)
+    if ".before-import." in world:
+        sys.exit("backups skip folders called *.before-import.*, so rename this one first")
+    if world not in (mc.worlds(folder) if os.path.isdir(folder) else []):
+        sys.exit(f"'{server}' has no world '{world}'. See: sudo mc-world list")
+    menu = read_list()
+    if not slug(label) or any(w["id"] == slug(label) for w in menu["worlds"]):
+        sys.exit(f"'{label}' is already in the menu, or has no letters in it")
+    build_mod(folder)
+    menu["worlds"].append({"id": slug(label), "label": label, "server": server, "world": world})
+    save_list(menu)
+    print(f"'{label}' is in the menu. The pause-menu button shows it after the next restart.")
+
+
+def cmd_remove(label: str) -> None:
+    menu = read_list()
+    menu["worlds"] = [w for w in menu["worlds"] if w["id"] != slug(label)]
+    save_list(menu)
+    cmd_list()
+
+
+def cmd_allow(player: str) -> None:
+    known = json.load(open("/srv/minecraft/whitelist.json"))
+    who = next((p for p in known if p["name"].lower() == player.lower()), None)
+    if not who:
+        sys.exit(f"'{player}' isn't on the whitelist. First: sudo mc whitelist add {player}")
+    menu = read_list()
+    menu["allowed"][who["uuid"]] = who["name"]
+    save_list(menu)
+    cmd_list()
+
+
+def cmd_deny(player: str) -> None:
+    menu = read_list()
+    menu["allowed"] = {u: n for u, n in menu["allowed"].items() if n.lower() != player.lower()}
+    save_list(menu)
+    cmd_list()
+
+
+# ---- installing
+
+def build_mod(folder: str) -> None:
+    """Compile the menu against this server's own Minecraft and Fabric jars."""
+    fabric_api = sorted(glob.glob(f"{folder}/mods/fabric-api-*.jar"))
+    game = glob.glob(f"{folder}/versions/*/server-*.jar")
+    if not os.path.exists(f"{folder}/fabric-server.jar") or not fabric_api or not game:
+        sys.exit("the menu needs a Fabric server with Fabric API in mods/, started at least once")
+    java = open(f"{folder}/.mc-java").read().strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        with zipfile.ZipFile(fabric_api[-1]) as z:  # Fabric API is a jar full of jars
+            for name in z.namelist():
+                if name.startswith("META-INF/jars/") and name.endswith(".jar"):
+                    with open(os.path.join(tmp, os.path.basename(name)), "wb") as f:
+                        f.write(z.read(name))
+        jars = game + glob.glob(f"{tmp}/*.jar") + glob.glob(f"{folder}/libraries/**/*.jar", recursive=True)
+        subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-nowarn", "-proc:none",
+                        "-d", f"{tmp}/out", "-cp", ":".join(jars), SOURCE], check=True)
+        jar = io.BytesIO()
+        with zipfile.ZipFile(jar, "w") as z:
+            for name in os.listdir(f"{tmp}/out"):
+                z.write(f"{tmp}/out/{name}", name)
+            z.writestr("fabric.mod.json", json.dumps({
+                "schemaVersion": 1, "id": "world-switcher", "version": "1.0.0",
+                "name": "World switcher", "environment": "server",
+                "entrypoints": {"server": ["WorldSwitcher"]},
+                "depends": {"fabric-api": "*"}}))
+            # This tag is what puts a dialog on everyone's pause menu.
+            z.writestr("data/minecraft/tags/dialog/pause_screen_additions.json",
+                       json.dumps({"values": ["world-switcher:worlds"]}))
+    # Written as the minecraft user, who owns the folder.
+    subprocess.run(["runuser", "-u", "minecraft", "--", "tee", f"{folder}/mods/world-switcher.jar"],
+                   input=jar.getvalue(), stdout=subprocess.DEVNULL, check=True)
+
+
+def cmd_setup() -> None:
+    files = {
+        "/etc/tmpfiles.d/mc-switch.conf":
+            f"d {RUN} 0755 root root\nd {RUN}/request 0755 minecraft minecraft\n",
+        "/etc/systemd/system/mc-switch.path": f"""[Unit]
+Description=Watch for a world picked in the game
+[Path]
+PathExists={REQUEST}
+[Install]
+WantedBy=multi-user.target
+""",
+        "/etc/systemd/system/mc-switch.service": f"""[Unit]
+Description=Switch Minecraft to the world picked in the game
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mc-switch request
+# Whatever happens, never leave the "busy" mark behind: it pauses the idle shutdown.
+ExecStopPost=/usr/bin/rm -f {BUSY} {REQUEST}
+TimeoutStartSec=45min
+""",
+    }
+    for path, text in files.items():
+        with open(path, "w") as f:
+            f.write(text)
+    subprocess.run(["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/mc-switch.conf"], check=True)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "--now", "mc-switch.path"], check=True)
+
+
+# ---- switching
+
+def service(*properties: str) -> dict:
+    out = subprocess.run(["systemctl", "show", "minecraft.service", "-p", ",".join(properties)],
+                         check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
+    return dict(line.split("=", 1) for line in out.splitlines())
+
+
+def stop_and_back_up() -> bool:
+    """Stop Minecraft (it saves), and say whether the backup that follows worked.
+    The service's own result can't tell us: Java always "fails" with 143 when stopped."""
+    if service("ActiveState")["ActiveState"] != "active":
+        return subprocess.run(["/usr/local/bin/mc-backup.sh"], check=False).returncode == 0
+    subprocess.run(["systemctl", "stop", "minecraft.service"], check=False)
+    after = service("ExecStopPost", "Result")
+    return "code=exited ; status=0 " in after["ExecStopPost"] and after["Result"] != "timeout"
+
+
+def start_and_check() -> bool:
+    """Start Minecraft. True once it answers and is still running five seconds later."""
+    subprocess.run(["systemctl", "reset-failed", "minecraft.service"], check=False)
+    subprocess.run(["systemctl", "start", "minecraft.service"], check=False)
+    pid = service("MainPID")["MainPID"]
+    for _ in range(START_SECONDS):
+        now = service("ActiveState", "MainPID")
+        if now["ActiveState"] != "active" or now["MainPID"] != pid:
+            return False
+        try:
+            watch.rcon("list")
+        except (OSError, RuntimeError, KeyError, ValueError, IndexError, watch.struct.error):
+            time.sleep(1)
+            continue
+        time.sleep(5)
+        now = service("ActiveState", "MainPID")
+        return now["ActiveState"] == "active" and now["MainPID"] == pid
+    return False
+
+
+def tell(message: str) -> None:
+    """Print to the log, show to whoever is online, and keep for whoever joins next."""
+    print(message, flush=True)
+    with open(RESULT, "w") as f:
+        f.write(message + "\n")
+    try:
+        watch.rcon("tellraw @a " + json.dumps({"text": message, "color": "yellow"}))
+    except (OSError, RuntimeError):
+        pass
+
+
+def switch(target: dict) -> bool:
+    began = time.time()
+    if os.path.exists(RESULT):
+        os.remove(RESULT)
+    old_server = mc.live()
+    old_world = mc.read_props(f"{mc.server_dir(old_server)}/server.properties").get("level-name", "world")
+    old_label = next((w["label"] for w in read_list()["worlds"]
+                      if (w["server"], w["world"]) == (old_server, old_world)), old_world)
+    label = target["label"]
+    if (target["server"], target["world"]) == (old_server, old_world):
+        tell(f"You're already playing {label}.")
+        return False
+
+    # Look before anyone is disconnected.
+    try:
+        if target["world"] not in mc.worlds(mc.server_dir(target["server"])):
+            raise ValueError("its folder is gone")
+        mc.world_settings(mc.server_dir(target["server"]), target["world"])
+    except Exception as e:  # noqa: BLE001 - any reason at all means: don't touch it
+        print(f"checking {label}: {e!r}")
+        tell(f"{label} can't be opened, so nothing was changed.")
+        return False
+
+    print(f"switching from {old_label} to {label}", flush=True)
+    if not stop_and_back_up():
+        start_and_check()
+        tell(f"The backup of {old_label} failed, so the switch was cancelled. You're still in {old_label}.")
+        return False
+    print(f"{old_label} saved and backed up after {time.time() - began:.0f} s", flush=True)
+
+    try:
+        mc.point_at(target["server"], target["world"])
+        if start_and_check():
+            print(f"now playing {label}, after {time.time() - began:.0f} s", flush=True)
+            return True
+    except subprocess.CalledProcessError as e:
+        print(e)
+    print(f"{label} didn't start, going back to {old_label}", flush=True)
+    subprocess.run(["systemctl", "stop", "minecraft.service"], check=False)
+    mc.point_at(old_server, old_world)
+    if start_and_check():
+        tell(f"{label} didn't start, so you're back in {old_label}. Nothing was lost.")
+    else:
+        tell(f"{label} didn't start, and {old_label} isn't answering either. Look at the server's log.")
+    return False
+
+
+def cmd_to(label: str) -> None:
+    target = find(slug(label))
+    if not target:
+        sys.exit(f"'{label}' isn't in the menu. See: sudo mc-switch list")
+    if os.path.exists(BUSY) or os.path.exists(REQUEST):
+        sys.exit("a switch is already going on")
+    # The same road a pick in the game takes, so there's only ever one switch at a time.
+    mc.replace_file(REQUEST, target["id"], 0o644)
+    subprocess.run(["systemctl", "start", "mc-switch.service"], check=True)
+    if os.path.exists(RESULT):
+        sys.exit(open(RESULT).read().strip())
+    print(f"now playing {target['label']}")
+
+
+def cmd_request() -> None:
+    """Run by systemd when the game has written an id. Trust nothing about that file."""
+    if not os.path.lexists(REQUEST):
+        return
+    open(BUSY, "w").close()  # before the request goes, so the menu never sees neither
+    fd = os.open(REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    data = os.read(fd, 64) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
+    os.close(fd)
+    os.unlink(REQUEST)
+    target = find(data.decode("ascii", "replace").strip())
+    if not target:
+        sys.exit("that isn't a world from the list, ignoring it")
+    switch(target)  # the unit's ExecStopPost removes BUSY, however this ends
+
+
+def main() -> None:
+    args = sys.argv[1:] or ["list"]
+    commands = {"add": cmd_add, "remove": cmd_remove, "allow": cmd_allow, "deny": cmd_deny,
+                "list": cmd_list, "to": cmd_to, "setup": cmd_setup, "request": cmd_request}
+    try:
+        inspect.signature(commands[args[0]]).bind(*args[1:])
+    except (KeyError, TypeError):
+        sys.exit(__doc__)
+    commands[args[0]](*args[1:])
+
+
+if __name__ == "__main__":
+    main()

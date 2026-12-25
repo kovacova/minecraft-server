@@ -13,13 +13,16 @@ there's one machine and one port. The live one's name is kept in
         <source> is a .mrpack you uploaded to s3://<bucket>/import/,
         or a Modrinth project, e.g. some-pack or some-pack@1.2.0
   mc-world dir [server]                       print a server's folder (for scripts)
+  mc-world point <server> [world]             only write the choice down (for scripts)
 """
+import gzip
 import hashlib
 import inspect
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -78,8 +81,16 @@ def set_props(path: str, values: dict) -> None:
         if key in todo and not line.startswith("#"):
             lines[i] = f"{key}={todo.pop(key)}"
     lines += [f"{k}={v}" for k, v in todo.items()]
-    with open(path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+    replace_file(path, "\n".join(lines) + "\n", 0o600)  # it holds the RCON password
+
+
+def replace_file(path: str, text: str, mode: int) -> None:
+    """Write next to the file, then swap it in, so a crash never leaves half a file."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
 
 
 def worlds(folder: str) -> list:
@@ -87,6 +98,62 @@ def worlds(folder: str) -> list:
         n for n in os.listdir(folder)
         if os.path.isfile(os.path.join(folder, n, "level.dat")) and ".before-import." not in n
     )
+
+
+def read_nbt(data: bytes) -> dict:
+    """Minecraft's save format, just enough of it to read a level.dat."""
+    pos = 0
+
+    def take(fmt: str):
+        nonlocal pos
+        value = struct.unpack_from(">" + fmt, data, pos)[0]
+        pos += struct.calcsize(fmt)
+        return value
+
+    def text() -> str:
+        nonlocal pos
+        size = take("H")
+        pos += size
+        return data[pos - size:pos].decode(errors="replace")
+
+    def value(kind: int):
+        nonlocal pos
+        if kind in (1, 2, 3, 4, 5, 6):
+            return take("bhiqfd"[kind - 1])
+        if kind == 8:
+            return text()
+        if kind in (7, 11, 12):  # arrays of bytes, ints, longs: skipped
+            pos += take("i") * {7: 1, 11: 4, 12: 8}[kind]
+            return None
+        if kind == 9:
+            inner = take("b")
+            return [value(inner) for _ in range(take("i"))]
+        if kind == 10:
+            found = {}
+            while True:
+                inner = take("b")
+                if inner == 0:
+                    return found
+                name = text()
+                found[name] = value(inner)
+        raise ValueError(f"unknown tag {kind}")
+
+    kind = take("b")
+    text()
+    return value(kind)
+
+
+def world_settings(folder: str, world: str) -> dict:
+    """The difficulty and game mode a world was saved with. Minecraft takes these two
+    from server.properties on every start, so without this each world would get the
+    settings of the one before it. (Hardcore it does read from the world itself.)"""
+    with gzip.open(os.path.join(folder, world, "level.dat")) as f:
+        saved = read_nbt(f.read())["Data"]
+    old_style = {"difficulty": ["peaceful", "easy", "normal", "hard"][saved.get("Difficulty", 2)]}
+    return {
+        "difficulty": saved.get("difficulty_settings", old_style)["difficulty"],
+        "gamemode": ["survival", "creative", "adventure", "spectator"][saved["GameType"]],
+    }
 
 
 # ---- commands
@@ -112,12 +179,24 @@ def cmd_use(name: str, world: str = "") -> None:
         sys.exit(f"'{name}' has no world '{world}'. See: sudo mc-world list")
     # Stopping saves the world and backs it up (ExecStopPost), before anything changes.
     subprocess.run(["systemctl", "stop", "minecraft.service"], check=True)
-    if world:
-        set_props(os.path.join(folder, "server.properties"), {"level-name": world})
-    with open(LIVE_FILE, "w") as f:
-        f.write(name + "\n")
+    point_at(name, world)
     subprocess.run(["systemctl", "start", "minecraft.service"], check=True)
     print(f"now serving '{name}'" + (f", world '{world}'" if world else ""))
+
+
+def point_at(name: str, world: str = "") -> None:
+    """Choose what the next start opens. The files are written as the minecraft user:
+    that user owns the folder, so root must not follow whatever it finds in there."""
+    subprocess.run(["runuser", "-u", "minecraft", "--", "/usr/local/bin/mc-world", "point", name, world],
+                   check=True)
+
+
+def cmd_point(name: str, world: str = "") -> None:
+    folder = server_dir(name)
+    if world:
+        set_props(os.path.join(folder, "server.properties"),
+                  {"level-name": world, **world_settings(folder, world)})
+    replace_file(LIVE_FILE, name + "\n", 0o644)
 
 
 def cmd_dir(name: str = "") -> None:
@@ -298,7 +377,8 @@ def cmd_add_modpack(name: str, source: str) -> None:
 
 def main() -> None:
     args = sys.argv[1:] or ["list"]
-    commands = {"list": cmd_list, "use": cmd_use, "dir": cmd_dir, "add-modpack": cmd_add_modpack}
+    commands = {"list": cmd_list, "use": cmd_use, "dir": cmd_dir, "point": cmd_point,
+                "add-modpack": cmd_add_modpack}
     if args[0] not in commands:
         sys.exit(__doc__)
     try:

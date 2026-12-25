@@ -6,4 +6,6 @@
 server/mc text eol=lf
 server/mc-world text eol=lf
 server/mc-launch text eol=lf
+server/mc-switch text eol=lf
+*.java  text eol=lf
 bot/*.ps1 text eol=crlf

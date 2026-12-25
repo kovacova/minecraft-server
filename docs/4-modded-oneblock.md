@@ -145,3 +145,5 @@ cloud server, and record. That's also why `add-modpack` skips it.
   how would you add it?
 - **Performance:** try the `spark` mod on the server and compare tick times before and
   after adding a mod.
+
+**Next:** [Part 5: Switch worlds from inside the game](5-world-menu.md)

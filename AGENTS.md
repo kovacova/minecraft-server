@@ -61,7 +61,7 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
 
 - **`server/cloud-init.sh.tftpl`** runs once, on first boot. It's a Terraform template: shell
   variables are written `$${like_this}`. Files embedded with `file()` (`mc-watch.py`,
-  `mc-backup.sh`, `mc`, `mc-world`, `mc-launch`, `import-world.sh`) are **not** templated, so they use plain `${...}`.
+  `mc-backup.sh`, `mc`, `mc-world`, `mc-launch`, `mc-switch`, `import-world.sh`) are **not** templated, so they use plain `${...}`.
 - **Changing that template, or anything it embeds, replaces the server** on the next
   `tofu apply` (`user_data_replace_on_change`). That's safe thanks to the rules above, but
   it gives a new instance, and players get kicked. Say so in guides.
@@ -76,6 +76,15 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
   and `.mc-launch`, which `mc-launch` (systemd's `ExecStart`) reads. Backups, RCON and imports
   all follow the live server. Whitelist and ops in other servers are symlinks to main's.
   Server scripts run on Amazon Linux 2023's Python 3.9: no `match`, no `X | Y` types.
+- **Difficulty and game mode leak between worlds** unless you stop them: Minecraft takes both
+  from `server.properties` on every start, not from the world. `mc-world point` copies them
+  from the chosen world's `level.dat`. Hardcore does come from the world.
+- **In-game world menu:** `WorldSwitcher.java` (a server-side Fabric mod, compiled on the
+  server by `mc-switch add`) only writes a world id to `/run/mc-switch/request/world`.
+  `mc-switch` runs as root, so it must keep treating that file as hostile: only ids from
+  `/srv/minecraft/.world-menu.json`, and files in `/srv/minecraft` written as the minecraft user.
+- **User data is limited to 16 KB**, zipped (`base64gzip`). It's at about 14. The menu's source
+  goes through S3 (`setup/`) for that reason.
 - **No SSH.** A shell is SSM Session Manager (`tofu output shell`). Don't open port 22.
 - **The Discord bot** (`bot/index.mjs`): no dependencies, and it verifies Discord's Ed25519
   signature with Node's crypto. Its IAM role may describe instances and **start only this

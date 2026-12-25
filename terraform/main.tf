@@ -172,6 +172,14 @@ resource "aws_iam_instance_profile" "server" {
   role = aws_iam_role.server.name
 }
 
+# The in-game world menu's source, which the server fetches when it's built.
+resource "aws_s3_object" "menu" {
+  bucket = aws_s3_bucket.backups.id
+  key    = "setup/WorldSwitcher.java"
+  source = "${path.module}/../server/WorldSwitcher.java"
+  etag   = filemd5("${path.module}/../server/WorldSwitcher.java")
+}
+
 resource "aws_instance" "server" {
   ami                    = data.aws_ssm_parameter.al2023_arm64.value
   instance_type          = var.instance_type
@@ -192,7 +200,8 @@ resource "aws_instance" "server" {
     encrypted   = true
   }
 
-  user_data = templatefile("${path.module}/../server/cloud-init.sh.tftpl", {
+  # Zipped, because AWS allows 16 KB here and the scripts are bigger. The server unzips it itself.
+  user_data_base64 = base64gzip(templatefile("${path.module}/../server/cloud-init.sh.tftpl", {
     accept_eula       = var.accept_minecraft_eula
     world_volume_id   = aws_ebs_volume.world.id
     minecraft_version = var.minecraft_version
@@ -206,7 +215,9 @@ resource "aws_instance" "server" {
     mc_py             = file("${path.module}/../server/mc")
     world_py          = file("${path.module}/../server/mc-world")
     launch_sh         = file("${path.module}/../server/mc-launch")
-  })
+    switch_py         = file("${path.module}/../server/mc-switch")
+    menu_source       = aws_s3_object.menu.key
+  }))
   user_data_replace_on_change = true
 
   lifecycle {

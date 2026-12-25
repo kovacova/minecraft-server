@@ -12,6 +12,7 @@ import subprocess
 import time
 
 STATE = "/run/mc-watch-empty-since"
+SWITCHING = "/run/mc-switch/busy"  # exists while mc-switch changes worlds
 IDLE = int(os.environ.get("IDLE_MINUTES", "15")) * 60
 
 
@@ -57,6 +58,12 @@ def players_online() -> int:
 
 
 def main() -> None:
+    if os.path.exists(SWITCHING):
+        # Nobody can be online now. Start counting again once the new world is up.
+        if os.path.exists(STATE):
+            os.remove(STATE)
+        return
+
     try:
         online = players_online()
     except (OSError, RuntimeError):

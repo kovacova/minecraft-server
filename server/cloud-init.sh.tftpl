@@ -86,8 +86,15 @@ WORLD
 cat > /usr/local/bin/mc-launch <<'LAUNCH'
 ${launch_sh}
 LAUNCH
+cat > /usr/local/bin/mc-switch <<'SWITCH'
+${switch_py}
+SWITCH
+# The source of the in-game world menu comes from S3: there's no room for it in this script.
+# `mc-switch add` compiles it. The server runs fine without, so a failed copy isn't fatal.
+mkdir -p /usr/local/share/minecraft
+aws s3 cp --only-show-errors 's3://${backup_bucket}/${menu_source}' /usr/local/share/minecraft/ || true
 chmod 755 /usr/local/bin/mc /usr/local/bin/mc-watch.py /usr/local/bin/mc-backup.sh /usr/local/bin/import-world.sh \
-  /usr/local/bin/mc-world /usr/local/bin/mc-launch
+  /usr/local/bin/mc-world /usr/local/bin/mc-launch /usr/local/bin/mc-switch
 cat > /etc/minecraft.env <<EOF
 BACKUP_BUCKET=${backup_bucket}
 IDLE_MINUTES=${idle_minutes}
@@ -138,5 +145,6 @@ OnUnitActiveSec=1min
 WantedBy=timers.target
 EOF
 
+/usr/local/bin/mc-switch setup   # lets the in-game world menu ask for a switch
 systemctl daemon-reload
 systemctl enable --now minecraft.service mc-watch.timer
