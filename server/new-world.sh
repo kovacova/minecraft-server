@@ -76,7 +76,10 @@ EOF
 chown -R minecraft:minecraft "$copy"
 
 # shellcheck disable=SC2046 # .mc-launch holds several arguments on purpose
+# Its messages come from the system journal: Minecraft's own log file isn't always written.
+says() { journalctl -u mc-new-world --since "@$started" --no-pager -o cat | grep "$1" >/dev/null; }
 start_copy() {
+  started="$(date +%s)"
   systemd-run --quiet --unit=mc-new-world --uid=minecraft --gid=minecraft --working-directory="$copy" \
     "$(cat .mc-java)" -Xms1G -Xmx2G $(cat .mc-launch)
 }
@@ -87,15 +90,14 @@ for try in 1 2 3 4; do
   start_copy
   for _ in $(seq 60); do
     sleep 1
-    if grep -q 'RCON running' logs/latest.log 2>/dev/null; then break 2; fi
-    if grep -q 'Exception generating new chunk' logs/latest.log 2>/dev/null; then break; fi
+    if says 'RCON running'; then break 2; fi
+    if says 'Exception generating new chunk'; then break; fi
   done
   [ "$try" -lt 4 ] || { echo "it didn't start in 4 tries, so nothing was added"; exit 1; }
   echo "Minecraft got stuck, trying again..."
   systemctl kill -s KILL mc-new-world 2>/dev/null || true
-  sleep 2; systemctl reset-failed mc-new-world 2>/dev/null || true
+  sleep 3; systemctl reset-failed mc-new-world 2>/dev/null || true
   find "$copy/$name" -mindepth 1 -maxdepth 1 ! -name datapacks -exec rm -rf {} +
-  rm -rf logs
 done
 
 python3 - "$copy" "$kind" <<'PY'
