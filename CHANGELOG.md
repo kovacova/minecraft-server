@@ -18,6 +18,10 @@ that adds a modded server was missing a setting, and the example settings had an
 
 ## 31 December 2026: Block Party
 
+⭐ **The New Year's world:** we saw in 2027 on **Block Party (OneBlock)**, the normal one, not hardcore.
+Seed `8854189162732103018`, Minecraft 26.4.1, OneBlock Reborn 2.0.0-rc2
+([more](README.md#-the-new-years-world)).
+
 **Four new worlds.** Block Party comes as OneBlock and as SkyBlock, each in a normal and a
 hardcore version. Normal OneBlock is the default: the world you land in.
 *Why:* a fresh start, with the risky version there for whoever wants it.

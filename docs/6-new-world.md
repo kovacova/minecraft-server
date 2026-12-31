@@ -72,7 +72,8 @@ world that opens when the server turns on.
 | Server mods | Fabric API 0.170.1+26.4.1, and the world menu from Part 5 |
 | OneBlock | [OneBlock Reborn](https://modrinth.com/datapack/oneblock-reborn) 2.0.0-rc2 |
 | SkyBlock | [Standard SkyBlock](https://modrinth.com/datapack/standard-skyblock) 2.1.8 and [SkyBlock Advancements](https://modrinth.com/datapack/skyblock-advancements) 1.0.13, both by BPR, adapted for 26.4 |
-| OneBlock seeds | normal `8854189162732103018`, hardcore `-2103365044454978354` |
+| ⭐ The New Year's world | Block Party (OneBlock), normal: seed `8854189162732103018` ([the story](../README.md#-the-new-years-world)) |
+| OneBlock seeds | normal `8854189162732103018` ⭐, hardcore `-2103365044454978354` |
 | SkyBlock seeds | normal `-1419328370222917371`, hardcore `-6588753661237912162` (both flower forest) |
 
 > **The SkyBlock packs are home-made updates.** Officially they stop at Minecraft 26.2. Ours are in

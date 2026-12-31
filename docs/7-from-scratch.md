@@ -11,7 +11,6 @@ those aren't on GitHub. To play a world someone already played, ask them for its
 (the fixed address and the disks), plus about $0.18 for each hour it's on. In US dollars.
 
 **You need:** a Windows PC or a Mac, a payment card for Amazon, and Minecraft Java.
-Not an adult yet? Ask one to open the Amazon account with you.
 
 ---
 
@@ -29,7 +28,7 @@ On GitHub, press **Fork** (top right). If this one ever disappears, you still ha
 1. Go to **https://aws.amazon.com** → **Create account**. If it asks for a plan, choose
    **Paid**. The free plan only runs small servers, and this one is too big for it.
 2. Turn on two-step sign-in: your name (top right) → **Security credentials** → **Assign MFA device**.
-3. Set an alarm for your wallet: search **Budgets** → **Create budget** → **Monthly cost budget**
+3. Set a budget alert: search **Budgets** → **Create budget** → **Monthly cost budget**
    → `10` dollars and your email. It warns you, it doesn't stop anything.
 4. Check you may run a server this size: set the region (top right) to **Canada (Central)**, then
    **Service Quotas** → **Amazon EC2** → *Running On-Demand Standard instances*. It must be **4 or
@@ -126,7 +125,10 @@ called `world`. Ignore it.
 ## Step 7: Make the four worlds
 
 Run these one at a time. Each takes a few minutes. The numbers are the seeds of our worlds, so
-yours start in the same place. Leave out `--seed` and its number to get a surprise.
+yours start in the same place. Leave out `--seed` and its number for a random one.
+
+⭐ **The first one is [the New Year's world](../README.md#-the-new-years-world)**, the one we played on
+31 December 2026. If you only make one, make that one.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/kovacova/minecraft-server/main/server/new-world.sh
@@ -146,7 +148,7 @@ sudo mc-switch add "Block Party (OneBlock, Hardcore)" oneblock "Block Party OneB
 sudo mc-switch add "Block Party (SkyBlock)" oneblock "Block Party SkyBlock"
 sudo mc-switch add "Block Party (SkyBlock, Hardcore)" oneblock "Block Party SkyBlock Hardcore"
 sudo mc-switch allow YourMinecraftName
-sudo mc-switch to "Block Party (OneBlock)"
+sudo mc-switch to "Block Party (OneBlock)"   # the New Year's one
 ```
 
 In Minecraft **26.4.1**: **Multiplayer** → **Add Server** → the address from Step 4.

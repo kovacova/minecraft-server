@@ -6,6 +6,31 @@ after 15 minutes with no players online.
 
 > **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md) · [4. A modded server](docs/4-modded-oneblock.md) · [5. Switch worlds in the game](docs/5-world-menu.md) · [6. A new OneBlock or SkyBlock world](docs/6-new-world.md) · [7. Rebuild it from scratch](docs/7-from-scratch.md) · [What changed, and when](CHANGELOG.md)
 
+## ⭐ The New Year's world
+
+**This is the one we played on 31 December 2026, as 2027 arrived in Slovakia.** 🎆
+
+| | |
+|---|---|
+| World | **Block Party (OneBlock)**, the normal one, **not** hardcore |
+| Seed | **`8854189162732103018`** |
+| Minecraft | Java 26.4.1 |
+| Data pack | [OneBlock Reborn](https://modrinth.com/datapack/oneblock-reborn) 2.0.0-rc2 |
+| Settings | Survival, hard, keep inventory on |
+
+*Why not hardcore?* It was a party, and nobody wanted ugly stakes in multiplayer. Good call: we
+almost died 30 minutes in.
+
+To make it again, on a server set up with [Part 7](docs/7-from-scratch.md)
+([how to run this](docs/6-new-world.md)):
+
+```bash
+sudo bash new-world.sh oneblock "New Years Block Party" --seed 8854189162732103018
+```
+
+The seed brings back the same start, **not** what we built. The played world itself is kept
+privately, not on GitHub.
+
 ## In plain words
 
 **What this is.** One Minecraft server in the cloud. It holds many worlds and runs one at a
@@ -30,7 +55,7 @@ that are kept for 30 days.
 
 | In the menu | What it is | If you die |
 |---|---|---|
-| **Block Party (OneBlock)**, the default | One block in the void. Break it, and another one appears. | You respawn with your items |
+| ⭐ **Block Party (OneBlock)**, the default and [the New Year's world](#-the-new-years-world) | One block in the void. Break it, and another one appears. | You respawn with your items |
 | **Block Party (OneBlock, Hardcore)** | The same, with one life | You can only watch |
 | **Block Party (SkyBlock)** | The classic: a small island in the sky, in a flower forest | You respawn with your items |
 | **Block Party (SkyBlock, Hardcore)** | The same, with one life | You can only watch |
