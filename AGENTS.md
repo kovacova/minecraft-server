@@ -83,6 +83,8 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
   server by `mc-switch add`) only writes a world id to `/run/mc-switch/request/world`.
   `mc-switch` runs as root, so it must keep treating that file as hostile: only ids from
   `/srv/minecraft/.world-menu.json`, and files in `/srv/minecraft` written as the minecraft user.
+- **`tools/mcserver`** reads personal details (instance id, address) from `~/.config/mcserver.env`.
+  Never put them in the script. Its remote commands share one temp file: run one at a time.
 - **User data is limited to 16 KB**, zipped (`base64gzip`). It's at about 14. The menu's source
   goes through S3 (`setup/`) for that reason.
 - **No SSH.** A shell is SSM Session Manager (`tofu output shell`). Don't open port 22.

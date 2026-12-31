@@ -1,0 +1,131 @@
+#!/bin/bash
+# mcserver - run the cloud Minecraft server from this Mac. `mcserver help` lists the commands.
+set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"   # the Modrinth App passes a bare one
+CONFIG="${MCSERVER_CONFIG:-$HOME/.config/mcserver.env}"   # your own server's details, see mcserver.env.example
+[ -f "$CONFIG" ] || { echo "mcserver: no settings yet. Copy tools/mcserver.env.example to $CONFIG and fill it in" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$CONFIG"
+export AWS_PROFILE AWS_REGION AWS_PAGER=""
+MODDED=oneblock                       # the server that push and pull work with
+SAVES="${MCSERVER_SAVES:-$INSTANCE/saves}"
+KEPT="${MCSERVER_KEPT:-$INSTANCE/mcserver-backups}"
+YES=""
+
+usage() { cat <<'HELP'
+mcserver start                 turn the server on and print its address
+mcserver wake                  the same without waiting (Modrinth's Play button runs this)
+mcserver status                is it on, who is playing, which world is live
+mcserver list                  every server and world (* = live now)
+mcserver use main              switch to the vanilla world
+mcserver use oneblock          switch to OneBlock (SkyNest)
+mcserver use <server> <world>  switch to one particular world
+mcserver push SkyNest          send this Mac's save to the cloud
+mcserver pull SkyNest          bring the cloud save back to this Mac
+Add --yes to skip the questions. The save being replaced is always kept.
+HELP
+}
+die() { echo "mcserver: $*" >&2; exit 1; }
+ask() { # ask "question": yes with --yes, no when nobody can answer
+  [ -n "$YES" ] && return 0
+  [ -t 0 ] || die "$1 Run it again with --yes if so."
+  read -r -p "$1 [y/N] " a; case "$a" in y|Y|yes) ;; *) die "stopped, nothing changed";; esac
+}
+state() { aws ec2 describe-instances --instance-ids $ID --query 'Reservations[0].Instances[0].State.Name' --output text; }
+
+remote() { # remote '<script>' [args...]: run it on the server as root, print what it says
+  local body="$1" b64 cmd st i; shift
+  b64="$( { echo 'rm -f /run/mc-watch-empty-since; set -a; . /etc/minecraft.env; set +a; set -eo pipefail'  # restarts the empty countdown
+            printf 'set --'; [ $# -eq 0 ] || printf ' %q' "$@"; echo; echo "$body"; } | base64 | tr -d '\n')"
+  cmd="$(aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript --query Command.CommandId --output text \
+    --parameters "{\"commands\":[\"echo $b64 | base64 -d > /tmp/mcserver.sh; bash /tmp/mcserver.sh 2>&1\"]}")"
+  for i in $(seq 200); do
+    sleep 1.5
+    st="$(aws ssm get-command-invocation --command-id "$cmd" --instance-id $ID --query Status --output text 2>/dev/null || true)"
+    case "$st" in Success|Failed|TimedOut|Cancelled) break;; esac
+  done
+  aws ssm get-command-invocation --command-id "$cmd" --instance-id $ID --query StandardOutputContent --output text
+  [ "$st" = Success ]
+}
+WAIT='for i in $(seq 60); do /usr/local/bin/mc list 2>/dev/null && exit 0; sleep 2; done; echo "Minecraft did not come up:"; journalctl -u minecraft -n 30 --no-pager -o cat; exit 1'
+
+start() {
+  local s i; s="$(state)"
+  if [ "$s" = stopping ]; then echo "it is just turning off, waiting..."; aws ec2 wait instance-stopped --instance-ids $ID; s=stopped; fi
+  if [ "$s" = stopped ]; then echo "turning the server on..."; aws ec2 start-instances --instance-ids $ID >/dev/null; fi
+  for i in $(seq 60); do
+    [ "$(aws ssm describe-instance-information --filters Key=InstanceIds,Values=$ID --query 'InstanceInformationList[0].PingStatus' --output text)" = Online ] && break
+    sleep 3
+  done
+  remote "$WAIT" >/dev/null || die "the machine is on but Minecraft isn't answering"
+}
+nobody_on() {
+  local who; who="$(remote '/usr/local/bin/mc list || true')"
+  case "$who" in *"There are 0 of"*) ;; *"There are "*) ask "$who - they'll be kicked. Go on?";; esac
+}
+game_closed() { ! pgrep -f 'net.minecraft.client.main.Main' >/dev/null || die "close Minecraft on this Mac first, then run this again"; }
+world_name() { [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9\ _-]*$ ]] || die "which world? e.g. mcserver $CMD SkyNest"; }
+when() { [ "$1" -gt 0 ] && date -r "$1" '+%a %b %d, %-I:%M %p' || echo never; }
+# Last time a player was saved in the world: level.dat changes even with nobody on.
+mac_played() { find "$SAVES/$1/players/data" "$SAVES/$1/playerdata" -name '*.dat' -exec stat -f %m {} + 2>/dev/null | sort -n | tail -1 || true; }
+cloud_played() { remote 'cd "$(/usr/local/bin/mc-world dir "$2")"; [ -d "$1" ] || { echo 0; exit 0; }
+  t=$(find "$1/players/data" "$1/playerdata" -name "*.dat" -printf "%T@\n" 2>/dev/null | sort -n | tail -1 || true); t=${t%%.*}; echo "${t:-0}"' "$1" $MODDED | head -1; }
+
+push() {
+  local w="$1" tmp mac cloud
+  world_name "$w"; [ -f "$SAVES/$w/level.dat" ] || die "no world called '$w' in $SAVES"
+  game_closed; start; nobody_on
+  mac="$(mac_played "$w")"; mac="${mac:-0}"; cloud="$(cloud_played "$w")"
+  echo "last played - this Mac: $(when "$mac"), cloud: $(when "$cloud")"
+  [ "$cloud" -le "$mac" ] || ask "The CLOUD copy was played more recently. Replace it with this Mac's?"
+  tmp="$(mktemp -d)"; trap "rm -rf '$tmp'" EXIT
+  (cd "$SAVES" && zip -rq "$tmp/world.zip" "$w" -x "$w/session.lock" "*.DS_Store")
+  aws s3 cp --only-show-errors "$tmp/world.zip" "s3://$(bucket)/import/$w.zip"
+  remote '/usr/local/bin/import-world.sh "$1.zip" "$2"' "$w" $MODDED || die "the import failed (see above)"
+  remote "$WAIT" || die "the world was sent but the server didn't start"
+  echo "'$w' is live at $ADDRESS. The old cloud copy is kept on the server."
+}
+pull() {
+  local w="$1" tmp mac cloud key keep
+  world_name "$w"; game_closed; start; nobody_on
+  mac="$(mac_played "$w")"; mac="${mac:-0}"; cloud="$(cloud_played "$w")"
+  [ "$cloud" -gt 0 ] || die "the cloud has no played world called '$w'"
+  echo "last played - this Mac: $(when "$mac"), cloud: $(when "$cloud")"
+  [ "$mac" -le "$cloud" ] || ask "THIS MAC's copy was played more recently. Replace it with the cloud's?"
+  key="export/$w.tar.gz"
+  # Stopped while it is packed so the save is complete; started again whatever happens.
+  remote 'cd "$(/usr/local/bin/mc-world dir "$2")"; f=$(mktemp); trap "rm -f $f; systemctl start minecraft" EXIT
+    systemctl stop minecraft; tar -czf "$f" --exclude=session.lock "$1"; aws s3 cp --only-show-errors "$f" "s3://$BACKUP_BUCKET/$3"' "$w" $MODDED "$key" || die "the server couldn't pack the world (see above)"
+  tmp="$(mktemp -d)"; trap "rm -rf '$tmp'" EXIT
+  aws s3 cp --only-show-errors "s3://$(bucket)/$key" "$tmp/world.tar.gz"
+  tar -xzf "$tmp/world.tar.gz" -C "$tmp"
+  [ -f "$tmp/$w/level.dat" ] || die "the download has no world in it; this Mac's copy is untouched"
+  game_closed
+  if [ -d "$SAVES/$w" ]; then
+    mkdir -p "$KEPT"; keep="$KEPT/$w.$(date +%Y-%m-%d-%H%M%S)"; mv "$SAVES/$w" "$keep"; echo "your old Mac copy is in: $keep"
+  fi
+  mv "$tmp/$w" "$SAVES/$w"
+  echo "'$w' from the cloud is now on this Mac."
+}
+bucket() { echo "minecraft-backups-$(aws sts get-caller-identity --query Account --output text)"; }
+
+args=(); for a in "$@"; do if [ "$a" = --yes ]; then YES=1; else args+=("$a"); fi; done
+set -- ${args[@]+"${args[@]}"}
+CMD="${1:-help}"; [ $# -eq 0 ] || shift
+case "$CMD" in
+  wake) # A launch hook: hand over to the background at once and never fail, or the game won't open.
+    log="$HOME/Library/Logs/mcserver-wake.log"
+    { mkdir -p "$HOME/Library/Logs"
+      nohup /bin/bash -c 'date; "$0" start' "$0" >"$log" 2>&1 </dev/null & } 2>/dev/null || true
+    exit 0;;
+  start) start; echo "ready: join at $ADDRESS";;
+  status) s="$(state)"; echo "server: $s"; if [ "$s" = running ]; then echo "address: $ADDRESS"; remote '/usr/local/bin/mc list || echo "Minecraft is still starting"; /usr/local/bin/mc-world list'; fi;;
+  list) [ "$(state)" = running ] || die "the server is off. Turn it on with: mcserver start"; remote '/usr/local/bin/mc-world list';;
+  use) [ $# -ge 1 ] || die "which one? e.g. mcserver use main, or mcserver use oneblock"
+       start; nobody_on; remote '/usr/local/bin/mc-world use "$@"' "$@" || die "it didn't switch (see above)"
+       remote "$WAIT" || die "it switched but didn't start"; echo "join at $ADDRESS";;
+  push) push "${1:-}";;
+  pull) pull "${1:-}";;
+  help|-h|--help) usage;;
+  *) usage; exit 1;;
+esac
