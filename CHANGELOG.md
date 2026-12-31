@@ -2,6 +2,20 @@
 
 Newest first, in plain words. Technical details are in the guides.
 
+## 31 December 2026, later: anyone can rebuild this
+
+**A guide that starts from nothing** ([Part 7](docs/7-from-scratch.md)): your own account, your own
+server, the same four worlds, fresh.
+*Why:* so whoever loves these worlds can bring them back one day, without needing us.
+
+**The SkyBlock packs are now in this repo** ([packs](packs/README.md)), with thanks to their author,
+BPR02, who allows sharing. Before, only our own server could get them.
+
+**The seeds of the OneBlock worlds are written down** ([Part 6](docs/6-new-world.md)).
+
+**Fixed for new servers:** the world script stopped on a server that had just been made, the command
+that adds a modded server was missing a setting, and the example settings had an old Minecraft version.
+
 ## 31 December 2026: Block Party
 
 **Four new worlds.** Block Party comes as OneBlock and as SkyBlock, each in a normal and a

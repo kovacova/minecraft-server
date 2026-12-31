@@ -76,7 +76,8 @@ bucket in the S3 console, or from the `terraform` folder:
 Server on (`/start` in Discord), then in a **server shell**:
 
 ```bash
-sudo mc-world add-modpack oneblock oneblock.mrpack
+. /etc/minecraft.env
+sudo env BACKUP_BUCKET="$BACKUP_BUCKET" mc-world add-modpack oneblock oneblock.mrpack
 ```
 
 (Or, for an unchanged pack: `sudo mc-world add-modpack oneblock <pack-name-from-modrinth>`.)

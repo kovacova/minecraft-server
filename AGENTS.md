@@ -86,8 +86,12 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
 - **New OneBlock and SkyBlock worlds** need their terrain and `hardcore` set *before* they are
   created, so `new-world.sh` builds them on a separate copy. It is not in the setup script.
   Minecraft sometimes hangs while creating a SkyBlock world, so it retries.
-- **The SkyBlock packs are unofficial ports** (the official ones stop at 26.2). They're kept in the
-  backup bucket under `setup/packs/`, not in this repo.
+- **The SkyBlock packs are unofficial ports** (the official ones stop at 26.2), in `packs/` with their MIT
+  licence and a list of our changes. `new-world.sh` downloads them from this repo's `main` branch and
+  checks their checksums, so a changed pack needs a new checksum. OneBlock Reborn is all rights
+  reserved: never commit it.
+- **`docs/7-from-scratch.md` must work for a stranger** with their own AWS account and no access to our
+  bucket. When a version changes, update it, `packs/block-party-server.mrpack` and `example.tfvars` too.
 - **Write every notable change in `CHANGELOG.md`**, dated, in words a non-engineer understands.
 - **`tools/mcserver`** reads personal details (instance id, address) from `~/.config/mcserver.env`.
   Never put them in the script. Its remote commands share one temp file: run one at a time.

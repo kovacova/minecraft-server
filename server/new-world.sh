@@ -36,6 +36,9 @@ esac
 server="$(/usr/local/bin/mc-world dir oneblock)"
 copy=/srv/minecraft/.new-world
 [ -f "$server/.mc-launch" ] || { echo "there's no 'oneblock' server yet, see docs/4-modded-oneblock.md"; exit 1; }
+for part in .fabric libraries versions; do
+  [ -d "$server/$part" ] || { echo "start the 'oneblock' server once first: sudo mc-world use oneblock"; exit 1; }
+done
 [ ! -e "$server/$name" ] || { echo "'$name' already exists, pick another name"; exit 1; }
 [ ! -e "$copy" ] || { echo "$copy is left over from an earlier try. Look inside, then delete it"; exit 1; }
 
@@ -48,15 +51,16 @@ if [ "$kind" = oneblock ]; then
   curl -fsSL -o "$packs/$f" "https://cdn.modrinth.com/data/rjoxKH4R/versions/fOjnLz8l/$f"
   check 1b70d495956562d69158dde8c211c65b7ad81f70e57d2bc2a8070864a5114a622ff43f5e066db251028ead8d9aa2b0e744b559c928735dc8878299ee39aa5073 "$f"
 else
-  # Unofficial 26.4 ports, kept in the backup bucket (see docs/6-new-world.md)
+  # Unofficial 26.4 ports of BPR's packs (MIT), kept in this repo: see packs/README.md
   for f in Standard_SkyBlock_2.1.8_port_26.4.zip SkyBlock_Advancements_1.0.13_port_26.4.zip; do
-    aws s3 cp --only-show-errors "s3://$BACKUP_BUCKET/setup/packs/$f" "$packs/$f"
+    curl -fsSL -o "$packs/$f" "https://raw.githubusercontent.com/kovacova/minecraft-server/main/packs/$f"
   done
   check dbdee417e1030c24a6973fe2cd00e8cbadf436125d3938c52b1b2f43a35118e000f063cade37f7979843e112b9a7e9c78ef4202b0090278fe0e72b5aac58cb78 Standard_SkyBlock_2.1.8_port_26.4.zip
   check 7ae9333567a59705b50d98a410fddf5d612fd0fdefc595adf2435c413a2ec450b19751b46a524429b7005f9501e190f5fbff01af96c652b9ae741d8a99541daa SkyBlock_Advancements_1.0.13_port_26.4.zip
 fi
 
-(cd "$server" && cp -a .fabric .mc-java .mc-launch config eula.txt fabric-server.jar libraries versions mods server.properties "$copy/")
+(cd "$server" && cp -a .fabric .mc-java .mc-launch eula.txt fabric-server.jar libraries versions mods server.properties "$copy/")
+[ ! -d "$server/config" ] || cp -a "$server/config" "$copy/"  # a brand new server may not have one
 cd "$copy"
 # Other ports, reachable only from this machine. Then the world's own settings.
 sed -i -E '/^(server-ip|server-port|rcon\.port|level-name|level-seed|level-type|generator-settings|hardcore|difficulty|gamemode|pause-when-empty-seconds)=/d' server.properties

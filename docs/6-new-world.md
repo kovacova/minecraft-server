@@ -8,6 +8,7 @@ the block or island is there, and moves it in.
 
 **Time:** 5 minutes. **Cost:** nothing extra. **Needs:** the `oneblock` server from
 [Part 4](4-modded-oneblock.md) and the menu from [Part 5](5-world-menu.md).
+Starting with nothing? Do [Part 7](7-from-scratch.md) instead.
 
 ---
 
@@ -16,6 +17,7 @@ the block or island is there, and moves it in.
 Server on, then in a **server shell** (the same on Windows and Mac), get the script:
 
 ```bash
+cd /tmp
 curl -fsSLO https://raw.githubusercontent.com/kovacova/minecraft-server/main/server/new-world.sh
 ```
 
@@ -70,12 +72,11 @@ world that opens when the server turns on.
 | Server mods | Fabric API 0.170.1+26.4.1, and the world menu from Part 5 |
 | OneBlock | [OneBlock Reborn](https://modrinth.com/datapack/oneblock-reborn) 2.0.0-rc2 |
 | SkyBlock | [Standard SkyBlock](https://modrinth.com/datapack/standard-skyblock) 2.1.8 and [SkyBlock Advancements](https://modrinth.com/datapack/skyblock-advancements) 1.0.13, both by BPR, adapted for 26.4 |
+| OneBlock seeds | normal `8854189162732103018`, hardcore `-2103365044454978354` |
 | SkyBlock seeds | normal `-1419328370222917371`, hardcore `-6588753661237912162` (both flower forest) |
 
-> **The SkyBlock packs aren't in this repo.** Officially they stop at Minecraft 26.2, so ours
-> are home-made updates. The script takes them from the `setup/packs/` folder of the backup
-> bucket. Setting up your own server? Use the official packs with Minecraft 26.2, or put your
-> own updated ones in that folder and change the names and checksums in the script.
+> **The SkyBlock packs are home-made updates.** Officially they stop at Minecraft 26.2. Ours are in
+> [`packs/`](../packs/README.md), with credit to their author and a list of what we changed.
 
 ## A shortcut for the Mac
 
@@ -102,3 +103,5 @@ open -e ~/.config/mcserver.env     # fill in your server's details
 
 - **A Windows version** of `mcserver`.
 - **A `mcserver new` command** that runs this script for you.
+
+**Next:** [Part 7: Rebuild this from scratch](7-from-scratch.md)
