@@ -4,7 +4,44 @@ A Java Minecraft server on AWS that costs almost nothing when nobody is playing.
 It lives in its own AWS account, in Montreal (`ca-central-1`), and turns itself off
 after 15 minutes with no players online.
 
-> **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md) · [4. A modded server](docs/4-modded-oneblock.md) · [5. Switch worlds in the game](docs/5-world-menu.md)
+> **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md) · [4. A modded server](docs/4-modded-oneblock.md) · [5. Switch worlds in the game](docs/5-world-menu.md) · [6. A new OneBlock or SkyBlock world](docs/6-new-world.md) · [What changed, and when](CHANGELOG.md)
+
+## In plain words
+
+**What this is.** One Minecraft server in the cloud. It holds many worlds and runs one at a
+time. When nobody has played for 15 minutes it saves, makes a backup and turns itself off,
+because a server that's off costs almost nothing.
+
+**What this repo is.** The recipe book: everything needed to build the server again. The
+worlds themselves are *not* in here. They live on the server, with backups in the cloud
+that are kept for 30 days.
+
+| I want to… | Do this |
+|---|---|
+| **Turn it on** | `/start` in Discord, or `mcserver start` on a Mac ([setup](docs/6-new-world.md#a-shortcut-for-the-mac)). Give it a minute or two. |
+| **Join** | Minecraft Java **26.4.1**, the same version as the server. No mods needed. The address is private, so ask the owner. |
+| **Let a friend in** | The server only lets in people on its list. The owner adds them: `sudo mc whitelist add TheirName` in a server shell. |
+| **Change worlds** | In the game: **Esc** → **Worlds**. Everyone is disconnected for about a minute, then joins again. Only people the owner chose can do this. |
+| **Make a new world** | [Part 6](docs/6-new-world.md). |
+| **Stop it** | Just leave the game. |
+
+### The worlds
+
+| In the menu | What it is | If you die |
+|---|---|---|
+| **Block Party (OneBlock)**, the default | One block in the void. Break it, and another one appears. | You respawn with your items |
+| **Block Party (OneBlock, Hardcore)** | The same, with one life | You can only watch |
+| **Block Party (SkyBlock)** | The classic: a small island in the sky, in a flower forest | You respawn with your items |
+| **Block Party (SkyBlock, Hardcore)** | The same, with one life | You can only watch |
+| **SkyNest** and its other versions | Earlier OneBlock worlds, hardcore | You can only watch |
+
+All of them are on hard difficulty. "Default" means the world that opens when the server
+turns on. That's always **the last world anyone switched to**, so if you visit another one,
+switch back when you're done.
+
+---
+
+*From here on it gets technical.*
 
 This README explains *why* as well as *how*. Read the why, because it's the part that
 transfers to every other cloud project.
@@ -153,7 +190,7 @@ The old world is backed up by the stop, then kept beside the new one as `*.befor
 | Make yourself op | Server shell: `sudo mc op YourName` |
 | Who's online? | Server shell: `sudo mc list` |
 | Stop it now | Just leave. It stops itself 15 min after the last player does. |
-| Switch world or server | Server shell: `sudo mc-world list`, then `sudo mc-world use oneblock` ([Part 3](docs/3-multiple-worlds.md), [Part 4](docs/4-modded-oneblock.md)) |
+| Switch world or server | In the game: **Esc** → **Worlds** ([Part 5](docs/5-world-menu.md)). Or server shell: `sudo mc-world list`, then `sudo mc-world use oneblock` ([Part 3](docs/3-multiple-worlds.md), [Part 4](docs/4-modded-oneblock.md)) |
 | Back up now | Server shell: `sudo mc-backup.sh` |
 | Restore | Download a `backups/*.tar.gz` from S3, stop the service, untar into `/srv/minecraft`, start. **Test this once before you need it.** |
 

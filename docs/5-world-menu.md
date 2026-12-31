@@ -66,6 +66,8 @@ sudo systemctl restart minecraft
 
 - **Everyone gets disconnected** for 15 to 30 seconds. Rejoin with the same server entry.
 - **From the server shell:** `sudo mc-switch to "SkyNest (old)"`, without the countdown.
+- **Just added a world?** The pause-menu button shows it after the next restart or switch. Typing
+  `/worlds` in the chat shows it straight away.
 - **Something went wrong?** `sudo journalctl -u mc-switch` tells the story of each switch.
 - **New Minecraft version on that server?** `sudo mc-switch remove "SkyNest"`, then `add` it
   again: that rebuilds the menu for the new version.
@@ -77,3 +79,5 @@ sudo systemctl restart minecraft
   what the game wrote?
 - **A picture or description per world** in the menu. Look up "dialog body" on the Minecraft wiki.
 - **A cancel button** during the countdown. Where in `WorldSwitcher.java` would it go?
+
+**Next:** [Part 6: A brand new OneBlock or SkyBlock world](6-new-world.md)

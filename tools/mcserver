@@ -3,7 +3,8 @@
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"   # the Modrinth App passes a bare one
 CONFIG="${MCSERVER_CONFIG:-$HOME/.config/mcserver.env}"   # your own server's details, see mcserver.env.example
-[ -f "$CONFIG" ] || { echo "mcserver: no settings yet. Copy tools/mcserver.env.example to $CONFIG and fill it in" >&2; exit 1; }
+[ -f "$CONFIG" ] || { [ "${1:-}" = wake ] && exit 0   # a launch hook must never fail, or the game won't open
+  echo "mcserver: no settings yet. Copy tools/mcserver.env.example to $CONFIG and fill it in" >&2; exit 1; }
 # shellcheck source=/dev/null
 . "$CONFIG"
 export AWS_PROFILE AWS_REGION AWS_PAGER=""
@@ -18,7 +19,7 @@ mcserver wake                  the same without waiting (Modrinth's Play button 
 mcserver status                is it on, who is playing, which world is live
 mcserver list                  every server and world (* = live now)
 mcserver use main              switch to the vanilla world
-mcserver use oneblock          switch to OneBlock (SkyNest)
+mcserver use oneblock          switch to the OneBlock and SkyBlock worlds
 mcserver use <server> <world>  switch to one particular world
 mcserver push SkyNest          send this Mac's save to the cloud
 mcserver pull SkyNest          bring the cloud save back to this Mac

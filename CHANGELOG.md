@@ -1,0 +1,42 @@
+# What changed, and when
+
+Newest first, in plain words. Technical details are in the guides.
+
+## 31 December 2026: Block Party
+
+**Four new worlds.** Block Party comes as OneBlock and as SkyBlock, each in a normal and a
+hardcore version. Normal OneBlock is the default: the world you land in.
+*Why:* a fresh start, with the risky version there for whoever wants it.
+
+**Minecraft 26.4 → 26.4.1.** You now need 26.4.1 to join. 26.4 can't connect any more.
+*Why:* so everyone, and every world, is on the newest version. All worlds were backed up
+first. Once a world has been opened on 26.4.1, it can't go back to 26.4.
+
+**A script that makes new worlds** (`server/new-world.sh`, [Part 6](docs/6-new-world.md)).
+*Why:* these worlds need special settings at the moment they're created. Doing it by hand is
+easy to get wrong, and the script never touches the world people are playing in.
+
+**A Mac command for everyday things** (`tools/mcserver`): turn the server on, see who's
+playing, move worlds back and forth. It was already in use, and is now saved here, with the
+private details taken out.
+
+**The Worlds menu is now in this repo.** It was built on 25 December, but had never been
+uploaded.
+
+*Known problem:* Minecraft sometimes froze while creating a new SkyBlock world. The script
+notices and tries again. We haven't seen it while playing, but exploring SkyBlock hasn't been
+tested much.
+
+## 25 December 2026: change worlds from inside the game
+
+**A Worlds button in the pause menu** ([Part 5](docs/5-world-menu.md)). Pick a world, and the
+server saves, makes a backup and opens the other one. If that fails, it goes back.
+*Why:* before this, changing worlds meant typing commands on the server.
+
+**The setup script is now compressed.** It had grown past the size the cloud provider allows,
+so rebuilding the server would have failed.
+
+## 20 December 2026: OneBlock joins the server
+
+**Several servers on one machine** ([Part 4](docs/4-modded-oneblock.md)). A modded OneBlock
+server can live next to the plain Minecraft one, each with its own version and mods.

@@ -83,6 +83,12 @@ guardrail, not a bug. Suggest widening to the owner. Don't work around it.
   server by `mc-switch add`) only writes a world id to `/run/mc-switch/request/world`.
   `mc-switch` runs as root, so it must keep treating that file as hostile: only ids from
   `/srv/minecraft/.world-menu.json`, and files in `/srv/minecraft` written as the minecraft user.
+- **New OneBlock and SkyBlock worlds** need their terrain and `hardcore` set *before* they are
+  created, so `new-world.sh` builds them on a separate copy. It is not in the setup script.
+  Minecraft sometimes hangs while creating a SkyBlock world, so it retries.
+- **The SkyBlock packs are unofficial ports** (the official ones stop at 26.2). They're kept in the
+  backup bucket under `setup/packs/`, not in this repo.
+- **Write every notable change in `CHANGELOG.md`**, dated, in words a non-engineer understands.
 - **`tools/mcserver`** reads personal details (instance id, address) from `~/.config/mcserver.env`.
   Never put them in the script. Its remote commands share one temp file: run one at a time.
 - **User data is limited to 16 KB**, zipped (`base64gzip`). It's at about 14. The menu's source
