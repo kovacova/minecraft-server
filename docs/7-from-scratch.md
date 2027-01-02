@@ -181,3 +181,5 @@ Then, in the server shell: `sudo import-world.sh party.zip oneblock`
 - **A region closer to you.** `ca-central-1` is written in `terraform/main.tf`,
   `terraform/variables.tf` and `server/cloud-init.sh.tftpl`. What else would have to change?
 - **A safer everyday sign-in.** You're using the account's main login. Look up "IAM Identity Center".
+
+**Next:** [Part 8: Press Play, and the server wakes up](8-wake-on-play.md)

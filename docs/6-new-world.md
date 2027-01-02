@@ -95,8 +95,7 @@ open -e ~/.config/mcserver.env     # fill in your server's details
 
 ✅ **Check:** it says whether the server is on.
 
-- **Turn the server on by pressing Play:** put `~/bin/mcserver wake`, with its full path, in the
-  Modrinth instance's **pre-launch** hook.
+- **Turn the server on by pressing Play:** [Part 8](8-wake-on-play.md).
 - **Careful with `pull`:** a world that was opened on 26.4.1 can't go back to an older Minecraft.
   Only pull it into an instance on the same version or newer.
 

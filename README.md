@@ -4,7 +4,7 @@ A Java Minecraft server on AWS that costs almost nothing when nobody is playing.
 It lives in its own AWS account, in Montreal (`ca-central-1`), and turns itself off
 after 15 minutes with no players online.
 
-> **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md) · [4. A modded server](docs/4-modded-oneblock.md) · [5. Switch worlds in the game](docs/5-world-menu.md) · [6. A new OneBlock or SkyBlock world](docs/6-new-world.md) · [7. Rebuild it from scratch](docs/7-from-scratch.md) · [What changed, and when](CHANGELOG.md)
+> **Step-by-step guides:** [1. A fixed address](docs/1-static-ip.md) · [2. The Discord bot](docs/2-discord-bot.md) · [3. More than one world](docs/3-multiple-worlds.md) · [4. A modded server](docs/4-modded-oneblock.md) · [5. Switch worlds in the game](docs/5-world-menu.md) · [6. A new OneBlock or SkyBlock world](docs/6-new-world.md) · [7. Rebuild it from scratch](docs/7-from-scratch.md) · [8. Wake it by pressing Play](docs/8-wake-on-play.md) · [What changed, and when](CHANGELOG.md)
 
 ## ⭐ The New Year's world
 
@@ -43,7 +43,7 @@ that are kept for 30 days.
 
 | I want to… | Do this |
 |---|---|
-| **Turn it on** | `/start` in Discord, or `mcserver start` on a Mac ([setup](docs/6-new-world.md#a-shortcut-for-the-mac)). Give it a minute or two. |
+| **Turn it on** | `/start` in Discord, or `mcserver start` on a Mac ([setup](docs/6-new-world.md#a-shortcut-for-the-mac)). Give it a minute or two. Or let [Modrinth's Play button do it](docs/8-wake-on-play.md). |
 | **Join** | Minecraft Java **26.4.1**, the same version as the server. No mods needed. The address is private, so ask the owner. |
 | **Let a friend in** | The server only lets in people on its list. The owner adds them: `sudo mc whitelist add TheirName` in a server shell. |
 | **Change worlds** | In the game: **Esc** → **Worlds**. Everyone is disconnected for about a minute, then joins again. Only people the owner chose can do this. |

@@ -2,6 +2,13 @@
 
 Newest first, in plain words. Technical details are in the guides.
 
+## 2 January 2027: press Play, and the server wakes up
+
+**A guide to the launch hook** ([Part 8](docs/8-wake-on-play.md)): the Modrinth App can turn the
+server on while Minecraft loads.
+*Why:* after the move to 26.4.1 we played from a new profile, which didn't have the hook. The server
+stayed asleep and looked broken. Every new profile needs the hook set up again.
+
 ## 31 December 2026, later: anyone can rebuild this
 
 **A guide that starts from nothing** ([Part 7](docs/7-from-scratch.md)): your own account, your own
